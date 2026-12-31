@@ -58,7 +58,7 @@ class CheckUpdatesWorker(context: Context, params: WorkerParameters) : Coroutine
                     pending.forEach { chapter ->
                         try {
                             setProgress(workDataOf("chapter" to chapter.name, "current" to 0, "total" to 0, "phase" to "Загрузка страницы главы"))
-                            ChapterDownloader(applicationContext).downloadImages(
+                            val savedFolder = ChapterDownloader(applicationContext).downloadImages(
                                 chapter.url, rootUri,
                                 "${safe(displayTitle)} - ${safe(chapter.name)}",
                                 title.imageSelector
@@ -67,7 +67,7 @@ class CheckUpdatesWorker(context: Context, params: WorkerParameters) : Coroutine
                                 setProgressAsync(workDataOf("chapter" to chapter.name, "current" to current, "total" to total, "phase" to phase))
                                 setForegroundAsync(foregroundInfo(chapter.name, current, total))
                             }
-                            dao.markDownloaded(title.id, chapter.url, rootUri.toString())
+                            dao.markDownloaded(title.id, chapter.url, savedFolder.toString())
                             downloadedCount++
                             dao.updateCheck(title.id, displayTitle, System.currentTimeMillis(), null)
                         } catch (e: Exception) {
