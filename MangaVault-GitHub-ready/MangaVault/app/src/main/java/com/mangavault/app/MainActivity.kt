@@ -127,14 +127,32 @@ class MainActivity : ComponentActivity() {
                                     IconButton(onClick = { readerChapter = null }) { Icon(Icons.Default.ArrowBack, "Назад") }
                                     Text(readerChapter!!.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 }
-                                val files = remember(readerChapter?.localFolder) {
-                                    readerChapter?.localFolder?.let { raw ->
-                                        DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(raw))?.let { root ->
-                                            val expected = "${safeName(selected?.name.orEmpty())} - ${safeName(readerChapter?.name.orEmpty())}"
-                                            val folder = root.findFile(expected) ?: root.listFiles().firstOrNull { it.isDirectory && it.name == expected.take(70) }
-                                            folder?.listFiles()?.filter { it.isFile && it.type?.startsWith("image/") == true }?.sortedBy { it.name }
-                                        }
-                                    }.orEmpty()
+                                val files = remember(readerChapter?.localFolder, folderUri, selected?.name, readerChapter?.name) {
+                                    val chapter = readerChapter
+                                    val rootRaw = folderUri
+                                    if (chapter == null || rootRaw.isNullOrBlank()) emptyList()
+                                    else runCatching {
+                                        val root = DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(rootRaw))
+                                            ?: error("Папка хранения недоступна")
+                                        val savedUri = chapter.localFolder
+                                        val folder = savedUri?.let { value ->
+                                            root.listFiles().firstOrNull { it.uri.toString() == value }
+                                                ?: runCatching { DocumentFile.fromSingleUri(this@MainActivity, Uri.parse(value)) }.getOrNull()
+                                        }?.takeIf { it.isDirectory }
+                                            ?: root.listFiles().firstOrNull { item ->
+                                                item.isDirectory && (item.name == "${safeName(selected?.name.orEmpty())} - ${safeName(chapter.name)}" ||
+                                                    item.name?.contains(safeName(chapter.name)) == true)
+                                            }
+                                        folder?.listFiles()
+                                            ?.filter { file ->
+                                                file.isFile && (
+                                                    file.type?.startsWith("image/") == true ||
+                                                    file.name?.substringAfterLast('.', "")?.lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
+                                                )
+                                            }
+                                            ?.sortedBy { it.name?.lowercase().orEmpty() }
+                                            .orEmpty()
+                                    }.getOrDefault(emptyList())
                                 }
                                 if (files.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Не удалось открыть локальные страницы главы.", color = Color.LightGray) }
                                 else LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
