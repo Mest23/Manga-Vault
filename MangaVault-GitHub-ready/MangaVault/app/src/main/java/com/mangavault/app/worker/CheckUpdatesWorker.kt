@@ -10,6 +10,8 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
+import androidx.work.Data
 import androidx.work.WorkerParameters
 import com.mangavault.app.data.AppDatabase
 import com.mangavault.app.data.MangaChapter
@@ -26,6 +28,7 @@ class CheckUpdatesWorker(context: Context, params: WorkerParameters) : Coroutine
         val titles = if (id >= 0) listOfNotNull(dao.getTitle(id)) else dao.getAllTitles()
         var downloadedCount = 0
         var hadError = false
+        setForeground(foregroundInfo("Подготовка загрузки", 0, 0))
 
         titles.forEach { title ->
             try {
@@ -53,7 +56,16 @@ class CheckUpdatesWorker(context: Context, params: WorkerParameters) : Coroutine
                     }
                     pending.forEach { chapter ->
                         try {
-                            ChapterDownloader(applicationContext).downloadImages(chapter.url, rootUri, "${safe(displayTitle)} - ${safe(chapter.name)}", title.imageSelector)
+                            setProgress(workDataOf("chapter" to chapter.name, "current" to 0, "total" to 0, "phase" to "Загрузка страницы главы"))
+                            ChapterDownloader(applicationContext).downloadImages(
+                                chapter.url, rootUri,
+                                "${safe(displayTitle)} - ${safe(chapter.name)}",
+                                title.imageSelector
+                            ) { current, total ->
+                                val phase = if (current >= total && total > 0) "Сохранение главы" else "Загрузка страниц"
+                                setProgressAsync(workDataOf("chapter" to chapter.name, "current" to current, "total" to total, "phase" to phase))
+                                setForegroundAsync(foregroundInfo(chapter.name, current, total))
+                            }
                             dao.markDownloaded(title.id, chapter.url, rootUri.toString())
                             downloadedCount++
                             dao.updateCheck(title.id, displayTitle, System.currentTimeMillis(), null)
@@ -94,6 +106,23 @@ class CheckUpdatesWorker(context: Context, params: WorkerParameters) : Coroutine
         manager.notify(NOTIFICATION_ID, notification)
     }
 
+    private fun foregroundInfo(chapter: String, current: Int, total: Int): ForegroundInfo {
+        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "mangavault_downloads"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(NotificationChannel(channelId, "Загрузка глав", NotificationManager.IMPORTANCE_LOW))
+        }
+        val builder = NotificationCompat.Builder(applicationContext, channelId)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("MangaVault · загрузка")
+            .setContentText(if (total > 0) "$chapter · $current из $total страниц" else chapter)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+        if (total > 0) builder.setProgress(total, current.coerceIn(0, total), false)
+        else builder.setProgress(0, 0, true)
+        return ForegroundInfo(NOTIFICATION_PROGRESS_ID, builder.build())
+    }
+
     private fun safe(s: String) = s.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(45)
 
     companion object {
@@ -101,6 +130,8 @@ class CheckUpdatesWorker(context: Context, params: WorkerParameters) : Coroutine
         const val KEY_CHAPTER_URL = "chapter_url"
         const val PREFS = "mangavault_settings"
         const val KEY_TREE_URI = "download_tree_uri"
+        const val TAG_DOWNLOAD = "mangavault_download"
+        private const val NOTIFICATION_PROGRESS_ID = 4103
         private const val NOTIFICATION_ID = 4102
     }
 }
