@@ -56,8 +56,16 @@ class CheckUpdatesWorker(context: Context, params: WorkerParameters) : Coroutine
                             ChapterDownloader(applicationContext).downloadImages(chapter.url, rootUri, "${safe(displayTitle)} - ${safe(chapter.name)}", title.imageSelector)
                             dao.markDownloaded(title.id, chapter.url, rootUri.toString())
                             downloadedCount++
+                            dao.updateCheck(title.id, displayTitle, System.currentTimeMillis(), null)
                         } catch (e: Exception) {
                             hadError = true
+                            val reason = e.message?.take(220) ?: e.javaClass.simpleName
+                            dao.updateCheck(
+                                title.id,
+                                displayTitle,
+                                System.currentTimeMillis(),
+                                "Не удалось скачать «${chapter.name}»: $reason"
+                            )
                         }
                     }
                 }
