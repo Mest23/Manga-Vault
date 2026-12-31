@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import androidx.work.*
+import androidx.work.getWorkInfosByTagFlow
 import coil.compose.AsyncImage
 import com.mangavault.app.data.AppDatabase
 import com.mangavault.app.data.MangaChapter
@@ -73,6 +74,8 @@ class MainActivity : ComponentActivity() {
                 var selected by remember { mutableStateOf<MangaTitle?>(null) }
                 var readerChapter by remember { mutableStateOf<MangaChapter?>(null) }
                 var folderUri by remember { mutableStateOf(prefs.getString(CheckUpdatesWorker.KEY_TREE_URI, null)) }
+                val downloadWorks by work.getWorkInfosByTagFlow(CheckUpdatesWorker.TAG_DOWNLOAD).collectAsState(initial = emptyList())
+                val activeDownloads = downloadWorks.filter { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
                 val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                     if (uri != null) {
                         runCatching { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
@@ -99,6 +102,25 @@ class MainActivity : ComponentActivity() {
                             if (readerChapter == null && selected == null) IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Добавить тайтл", tint = Accent) }
                         }
                         Spacer(Modifier.height(16.dp))
+                        activeDownloads.forEach { info ->
+                            val chapterName = info.progress.getString("chapter") ?: "Подготовка главы"
+                            val current = info.progress.getInt("current", 0)
+                            val total = info.progress.getInt("total", 0)
+                            val phase = info.progress.getString("phase") ?: "В очереди"
+                            Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Download, null, tint = Accent)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Загрузка: $chapterName", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Text(if (total > 0) "$phase · $current / $total страниц" else phase, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                                    if (total > 0) LinearProgressIndicator(progress = current.toFloat() / total.toFloat(), modifier = Modifier.fillMaxWidth())
+                                    else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
                         when {
                             readerChapter != null -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +160,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Button(onClick = {
-                                        val req = OneTimeWorkRequestBuilder<CheckUpdatesWorker>().setInputData(workDataOf(CheckUpdatesWorker.KEY_TITLE_ID to selected!!.id)).build()
+                                        val req = OneTimeWorkRequestBuilder<CheckUpdatesWorker>().setInputData(workDataOf(CheckUpdatesWorker.KEY_TITLE_ID to selected!!.id)).addTag(CheckUpdatesWorker.TAG_DOWNLOAD).build()
                                         work.enqueue(req); status = "Проверка поставлена в очередь"
                                     }) { Text("Проверить") }
                                     OutlinedButton(onClick = { folderPicker.launch(null) }) { Icon(Icons.Default.Folder, null); Spacer(Modifier.width(6.dp)); Text("Папка") }
@@ -169,7 +191,7 @@ class MainActivity : ComponentActivity() {
                                                             .setInputData(workDataOf(
                                                                 CheckUpdatesWorker.KEY_TITLE_ID to selected!!.id,
                                                                 CheckUpdatesWorker.KEY_CHAPTER_URL to chapter.url
-                                                            )).build()
+                                                            )).addTag(CheckUpdatesWorker.TAG_DOWNLOAD).build()
                                                         work.enqueue(req)
                                                         status = "Загрузка главы поставлена в очередь."
                                                     }
