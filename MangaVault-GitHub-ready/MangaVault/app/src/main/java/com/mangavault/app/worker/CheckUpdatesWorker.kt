@@ -13,6 +13,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.Data
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.mangavault.app.data.AppDatabase
 import com.mangavault.app.data.MangaChapter
 import com.mangavault.app.network.ChapterDownloader
