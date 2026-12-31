@@ -129,8 +129,10 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val files = remember(readerChapter?.localFolder) {
                                     readerChapter?.localFolder?.let { raw ->
-                                        DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(raw))?.findFile("${safeName(selected?.name.orEmpty())} - ${safeName(readerChapter?.name.orEmpty())}")?.let { folder ->
-                                            folder.listFiles().filter { it.isFile && it.type?.startsWith("image/") == true }.sortedBy { it.name }
+                                        DocumentFile.fromTreeUri(this@MainActivity, Uri.parse(raw))?.let { root ->
+                                            val expected = "${safeName(selected?.name.orEmpty())} - ${safeName(readerChapter?.name.orEmpty())}"
+                                            val folder = root.findFile(expected) ?: root.listFiles().firstOrNull { it.isDirectory && it.name == expected.take(70) }
+                                            folder?.listFiles()?.filter { it.isFile && it.type?.startsWith("image/") == true }?.sortedBy { it.name }
                                         }
                                     }.orEmpty()
                                 }
