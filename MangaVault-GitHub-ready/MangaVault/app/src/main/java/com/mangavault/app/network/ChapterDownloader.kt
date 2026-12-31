@@ -35,26 +35,42 @@ class ChapterDownloader(private val context: Context) {
             var saved = 0
             onProgress(0, images.size)
             images.forEachIndexed { index, imageUrl ->
-                val imgRequest = Request.Builder().url(imageUrl).header("Referer", chapterUrl).header("User-Agent", USER_AGENT).build()
+                val imgRequest = Request.Builder()
+                    .url(imageUrl)
+                    .header("Referer", chapterUrl)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                    .build()
                 client.newCall(imgRequest).execute().use { imgResponse ->
                     if (imgResponse.isSuccessful) {
-                        val mime = imgResponse.header("Content-Type").orEmpty().substringBefore(';').lowercase()
-                        if (mime.startsWith("image/")) {
-                            val ext = when (mime) {
-                                "image/png" -> "png"
-                                "image/webp" -> "webp"
-                                "image/gif" -> "gif"
-                                "image/avif" -> "avif"
-                                "image/jpeg" -> "jpg"
-                                else -> mime.substringAfter('/', "jpg").takeIf { it.matches(Regex("[a-z0-9]{2,5}")) } ?: "jpg"
+                        val bytes = imgResponse.body?.bytes()
+                        if (!bytes.isNullOrEmpty() && !looksLikeHtml(bytes)) {
+                            val mime = imgResponse.header("Content-Type").orEmpty().substringBefore(';').lowercase()
+                            val extFromUrl = runCatching {
+                                URI(imageUrl).path.substringAfterLast('.', "").lowercase()
+                            }.getOrDefault("")
+                            val ext = when {
+                                mime == "image/png" || extFromUrl == "png" -> "png"
+                                mime == "image/webp" || extFromUrl == "webp" -> "webp"
+                                mime == "image/gif" || extFromUrl == "gif" -> "gif"
+                                mime == "image/avif" || extFromUrl == "avif" -> "avif"
+                                mime == "image/svg+xml" || extFromUrl == "svg" -> "svg"
+                                mime == "image/jpeg" || extFromUrl in setOf("jpg", "jpeg") -> "jpg"
+                                bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "jpg"
+                                bytes.size >= 8 && bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)) -> "png"
+                                else -> "jpg"
                             }
                             val fileName = "%04d.%s".format(index + 1, ext)
-                            val file = folder.findFile(fileName) ?: folder.createFile(mime, fileName)
-                            if (file != null) context.contentResolver.openOutputStream(file.uri, "wt")?.use { out ->
-                                imgResponse.body?.byteStream()?.use { it.copyTo(out) }
-                                saved++
+                            val file = folder.findFile(fileName) ?: folder.createFile(mime.takeIf { it.startsWith("image/") } ?: "image/jpeg", fileName)
+                            if (file != null) {
+                                context.contentResolver.openOutputStream(file.uri, "wt")?.use { out ->
+                                    out.write(bytes)
+                                    saved++
+                                }
                             }
                         }
+                    } else {
+                        throw IOException("Ошибка загрузки страницы изображения: HTTP ${imgResponse.code}")
                     }
                 }
                 onProgress(index + 1, images.size)
@@ -62,6 +78,11 @@ class ChapterDownloader(private val context: Context) {
             check(saved > 0) { "Не удалось сохранить изображения главы" }
             return folder.uri
         }
+    }
+
+    private fun looksLikeHtml(bytes: ByteArray): Boolean {
+        val prefix = bytes.take(256).toByteArray().toString(Charsets.UTF_8).trimStart().lowercase()
+        return prefix.startsWith("<!doctype html") || prefix.startsWith("<html") || prefix.startsWith("<head")
     }
 
     private fun imageCandidate(element: Element, baseUrl: String): String? {
