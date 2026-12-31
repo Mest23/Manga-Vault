@@ -60,7 +60,9 @@ class SiteScanner {
                     ?: a.text().trim().ifBlank { a.attr("title").trim() }
                 val haystack = (href + " " + label).lowercase()
                 val chapterLike = selector.isNotBlank() ||
-                    Regex("(chapter|chap|глава|том|episode|ep[-_/ ]?\\d|/\\d+(?:[.-]\\d+)?/?$)").containsMatchIn(haystack)
+                    Regex("(chapter|chapters|chap|глава|главы|том|episode|episodes|ep[-_/ ]?\\d|/chapter[-_/]?\\d|/chapters/|/\\d+(?:[.-]\\d+)?/?$)")
+                        .containsMatchIn(haystack) ||
+                    Regex("(глава|chapter|эпизод|episode)\\s*#?\\d+", RegexOption.IGNORE_CASE).containsMatchIn(label)
                 if (href.isNotBlank() && label.isNotBlank() && chapterLike &&
                     runCatching { URI(href).host?.equals(host, true) == true }.getOrDefault(false)
                 ) {
@@ -68,11 +70,23 @@ class SiteScanner {
                 }
             }
 
-            // Follow conventional "next page" links and pagination links on the same host.
-            doc.select("a[rel~=next], a.next, .pagination a, .pagination__next a, a[aria-label*=Next], a[aria-label*=след]").forEach { a ->
-                val href = a.absUrl("href").substringBefore('#')
-                if (href.isNotBlank() && runCatching { URI(href).host?.equals(host, true) == true }.getOrDefault(false) &&
-                    href !in visited && href !in pending && isPaginationLink(a, href)
+            // Follow "all chapters" controls as well as conventional pagination.
+            // Some sites expose the target only through data-href/data-url on a button.
+            doc.select("a[href], [data-href], [data-url]").forEach { control ->
+                val hrefRaw = when {
+                    control.hasAttr("href") -> control.absUrl("href")
+                    control.hasAttr("data-href") -> URI(normalized).resolve(control.attr("data-href")).toString()
+                    else -> URI(normalized).resolve(control.attr("data-url")).toString()
+                }
+                val href = hrefRaw.substringBefore('#')
+                val controlText = (control.text() + " " + control.attr("aria-label") + " " +
+                    control.attr("title") + " " + control.className()).lowercase()
+                val allChapters = Regex("все главы|смотреть все|показать все|все эпизоды|all chapters|view all|show all|full list|chapter list")
+                    .containsMatchIn(controlText)
+                if (href.isNotBlank() &&
+                    runCatching { URI(href).host?.equals(host, true) == true }.getOrDefault(false) &&
+                    href !in visited && href !in pending &&
+                    (allChapters || isPaginationLink(control, href))
                 ) pending.addLast(href)
             }
         }
@@ -112,7 +126,7 @@ class SiteScanner {
             ?: 0
 
     companion object {
-        private const val MAX_PAGES = 100
+        private const val MAX_PAGES = 300
         private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 MangaVault/1.2"
     }
 }
