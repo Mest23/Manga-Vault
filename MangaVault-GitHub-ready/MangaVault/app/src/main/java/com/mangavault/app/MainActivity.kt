@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
 import androidx.work.*
-import androidx.work.getWorkInfosByTagFlow
 import coil.compose.AsyncImage
 import com.mangavault.app.data.AppDatabase
 import com.mangavault.app.data.MangaChapter
@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 var selected by remember { mutableStateOf<MangaTitle?>(null) }
                 var readerChapter by remember { mutableStateOf<MangaChapter?>(null) }
                 var folderUri by remember { mutableStateOf(prefs.getString(CheckUpdatesWorker.KEY_TREE_URI, null)) }
-                val downloadWorks by work.getWorkInfosByTagFlow(CheckUpdatesWorker.TAG_DOWNLOAD).collectAsState(initial = emptyList())
+                val downloadWorks by work.getWorkInfosByTagLiveData(CheckUpdatesWorker.TAG_DOWNLOAD).observeAsState(initial = emptyList())
                 val activeDownloads = downloadWorks.filter { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
                 val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                     if (uri != null) {
