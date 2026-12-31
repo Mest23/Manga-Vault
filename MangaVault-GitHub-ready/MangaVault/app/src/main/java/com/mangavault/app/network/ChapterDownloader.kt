@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 class ChapterDownloader(private val context: Context) {
     private val client = OkHttpClient.Builder().callTimeout(90, TimeUnit.SECONDS).build()
 
-    fun downloadImages(chapterUrl: String, destination: Uri, chapterName: String, imageSelector: String? = null): Uri {
+    fun downloadImages(chapterUrl: String, destination: Uri, chapterName: String, imageSelector: String? = null, onProgress: (Int, Int) -> Unit = { _, _ -> }): Uri {
         val request = Request.Builder().url(chapterUrl).header("User-Agent", USER_AGENT).build()
         client.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "Ошибка загрузки главы: HTTP ${response.code}" }
@@ -30,9 +30,10 @@ class ChapterDownloader(private val context: Context) {
                 .distinct()
             require(images.isNotEmpty()) { "На странице не найдены изображения. Сайту может требоваться отдельный адаптер." }
             val root = DocumentFile.fromTreeUri(context, destination) ?: error("Нет доступа к выбранной папке")
-            val safeName = chapterName.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(70).ifBlank { "chapter" }
+            val safeName = chapterName.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").ifBlank { "chapter" }
             val folder = root.findFile(safeName) ?: root.createDirectory(safeName) ?: error("Не удалось создать папку главы")
             var saved = 0
+            onProgress(0, images.size)
             images.forEachIndexed { index, imageUrl ->
                 val imgRequest = Request.Builder().url(imageUrl).header("Referer", chapterUrl).header("User-Agent", USER_AGENT).build()
                 client.newCall(imgRequest).execute().use { imgResponse ->
@@ -56,6 +57,7 @@ class ChapterDownloader(private val context: Context) {
                         }
                     }
                 }
+                onProgress(index + 1, images.size)
             }
             check(saved > 0) { "Не удалось сохранить изображения главы" }
             return folder.uri
